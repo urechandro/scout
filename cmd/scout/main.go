@@ -70,9 +70,20 @@ func main() {
 // parseTSCommand splits a ts-command flag value like "node /path/to/cli.js"
 // into the binary and extra args.
 func parseTSCommand(cmd string) (string, []string) {
+	return parseCommand(cmd, "ts-callgraph")
+}
+
+// parseCSCommand splits a cs-command flag value such as
+// "csharp-callgraph --property EnableWindowsTargeting=true" into the binary
+// and extra args, so tool flags need no Scout flag of their own.
+func parseCSCommand(cmd string) (string, []string) {
+	return parseCommand(cmd, "csharp-callgraph")
+}
+
+func parseCommand(cmd, fallback string) (string, []string) {
 	parts := strings.Fields(cmd)
 	if len(parts) == 0 {
-		return "ts-callgraph", nil
+		return fallback, nil
 	}
 	return parts[0], parts[1:]
 }

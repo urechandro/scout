@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/urechandro/scout/config"
+	"github.com/urechandro/scout/csindexer"
 	"github.com/urechandro/scout/embedder"
 	"github.com/urechandro/scout/indexer"
 	"github.com/urechandro/scout/mcp"
@@ -24,6 +25,8 @@ func cmdServe(args []string) {
 	root := fs.String("root", "", "Project root (defaults to --watch, or the parent of the db's .scout directory). Used for .scout/config.yaml and for rendering project-relative IDs and paths.")
 	tsconfig := fs.String("tsconfig", "", "Path to tsconfig.json for TypeScript live reindexing (requires --watch).")
 	tsCommand := fs.String("ts-command", "ts-callgraph", "Path to ts-callgraph binary.")
+	solution := fs.String("solution", "", "Path to a .sln, .slnx or .csproj for C# live reindexing (requires --watch).")
+	csCommand := fs.String("cs-command", "csharp-callgraph", "csharp-callgraph binary, optionally with its flags.")
 	debug := fs.Bool("debug", false, "Enable debug logging.")
 	_ = fs.Parse(args)
 
@@ -69,6 +72,15 @@ func cmdServe(args []string) {
 				Root:         *watch,
 				Command:      tsBin,
 				CommandArgs:  tsArgs,
+			}, s)
+		}
+		if *solution != "" {
+			csBin, csArgs := parseCSCommand(*csCommand)
+			wcfg.CSIndexer = csindexer.New(csindexer.Config{
+				SolutionPath: *solution,
+				Root:         *watch,
+				Command:      csBin,
+				CommandArgs:  csArgs,
 			}, s)
 		}
 		if embedClient != nil {

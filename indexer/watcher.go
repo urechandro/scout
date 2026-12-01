@@ -10,6 +10,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/urechandro/scout/csindexer"
 	"github.com/urechandro/scout/protoindexer"
 	"github.com/urechandro/scout/store"
 	"github.com/urechandro/scout/tsindexer"
@@ -23,6 +24,7 @@ type Watcher struct {
 	idx          *Indexer
 	protoIdx     *protoindexer.Indexer
 	tsIdx        *tsindexer.Indexer
+	csIdx        *csindexer.Indexer
 	store        *store.Store
 	root         string
 	fullDebounce time.Duration
@@ -35,6 +37,10 @@ type Watcher struct {
 	tsMu      sync.Mutex
 	tsChanged bool
 	tsTimer   *time.Timer
+
+	csMu      sync.Mutex
+	csChanged bool
+	csTimer   *time.Timer
 }
 
 // WatcherConfig controls watcher behavior.
@@ -47,6 +53,9 @@ type WatcherConfig struct {
 	// TSIndexer is an optional TypeScript indexer. When set, the watcher
 	// monitors .ts/.tsx files and triggers debounced reindexing.
 	TSIndexer *tsindexer.Indexer
+	// CSIndexer is an optional C# indexer. When set, the watcher monitors
+	// .cs files and triggers a debounced full reindex.
+	CSIndexer *csindexer.Indexer
 	// PostReindex is invoked after each successful debounced full reindex of
 	// any kind ("go", "proto", "ts"). The watcher passes the file list that
 	// triggered it. Used by serve.go to re-embed symbols whose source text
@@ -69,6 +78,7 @@ func NewWatcher(idx *Indexer, s *store.Store, cfg WatcherConfig) *Watcher {
 			Dir: cfg.Root,
 		}, s),
 		tsIdx:        cfg.TSIndexer,
+		csIdx:        cfg.CSIndexer,
 		root:         cfg.Root,
 		fullDebounce: debounce,
 		postReindex:  cfg.PostReindex,
@@ -91,6 +101,9 @@ func (w *Watcher) Run() error {
 	kinds := ".go and .proto"
 	if w.tsIdx != nil {
 		kinds += " and .ts/.tsx"
+	}
+	if w.csIdx != nil {
+		kinds += " and .cs"
 	}
 	log.Printf("watcher: monitoring %s for %s file changes", w.root, kinds)
 
@@ -134,6 +147,8 @@ func (w *Watcher) handleEvent(event fsnotify.Event, watcher *fsnotify.Watcher) {
 		w.handleProtoChange(path)
 	case isTSSource(path):
 		w.handleTSChange(path)
+	case isCSSource(path):
+		w.handleCSChange(path)
 	case isConventionsFile(path):
 		w.handleConventionsChange(path)
 	}
@@ -283,6 +298,40 @@ func (w *Watcher) runTSReindex() {
 	w.notifyPostReindex("ts", nil)
 }
 
+func (w *Watcher) handleCSChange(path string) {
+	if w.csIdx == nil {
+		return
+	}
+
+	log.Printf("watcher: c# change detected %s", filepath.Base(path))
+
+	w.csMu.Lock()
+	w.csChanged = true
+	if w.csTimer != nil {
+		w.csTimer.Stop()
+	}
+	w.csTimer = time.AfterFunc(w.fullDebounce, w.runCSReindex)
+	w.csMu.Unlock()
+}
+
+func (w *Watcher) runCSReindex() {
+	w.csMu.Lock()
+	if !w.csChanged {
+		w.csMu.Unlock()
+		return
+	}
+	w.csChanged = false
+	w.csMu.Unlock()
+
+	start := time.Now()
+	if err := w.csIdx.Run(); err != nil {
+		log.Printf("watcher: c# reindex failed: %v", err)
+		return
+	}
+	log.Printf("watcher: c# reindex (%v)", time.Since(start))
+	w.notifyPostReindex("cs", nil)
+}
+
 func isGoSource(path string) bool {
 	return strings.HasSuffix(path, ".go")
 }
@@ -296,6 +345,14 @@ func isTSSource(path string) bool {
 		return false
 	}
 	return strings.HasSuffix(path, ".ts") || strings.HasSuffix(path, ".tsx")
+}
+
+// isCSSource ignores build output: builds rewrite obj/ files constantly and
+// they are never indexed.
+func isCSSource(path string) bool {
+	slashed := filepath.ToSlash(path)
+	return strings.HasSuffix(slashed, ".cs") &&
+		!strings.Contains(slashed, "/obj/") && !strings.Contains(slashed, "/bin/")
 }
 
 func isConventionsFile(path string) bool {

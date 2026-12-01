@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/urechandro/scout/config"
+	"github.com/urechandro/scout/csindexer"
 	"github.com/urechandro/scout/embedder"
 	"github.com/urechandro/scout/indexer"
 	"github.com/urechandro/scout/protoindexer"
@@ -30,6 +31,8 @@ func cmdIndex(args []string) {
 	deps := fs.Bool("deps", false, "Index exported signatures from external dependency packages.")
 	tsconfig := fs.String("tsconfig", "", "Path to tsconfig.json for TypeScript indexing.")
 	tsCommand := fs.String("ts-command", "ts-callgraph", "Path to ts-callgraph binary.")
+	solution := fs.String("solution", "", "Path to a .sln, .slnx or .csproj for C# indexing.")
+	csCommand := fs.String("cs-command", "csharp-callgraph", "csharp-callgraph binary, optionally with its flags.")
 	_ = fs.Parse(args)
 
 	logger := newLogger(false)
@@ -155,6 +158,25 @@ func cmdIndex(args []string) {
 		}
 	}
 
+	if *solution != "" {
+		csRoot := *root
+		if *dir != "" {
+			csRoot = *dir
+		}
+		csBin, csArgs := parseCSCommand(*csCommand)
+		cidx := csindexer.New(csindexer.Config{
+			SolutionPath: *solution,
+			Root:         csRoot,
+			Command:      csBin,
+			CommandArgs:  csArgs,
+		}, s)
+		logger.Info("indexing c#", "solution", *solution)
+		if err := cidx.Run(); err != nil {
+			logger.Error("c# index failed", "err", err)
+			os.Exit(1)
+		}
+	}
+
 	// Restore vectors whose source text survived the reindex. The embedder
 	// pass below only embeds what remains (new symbols + ones whose
 	// name/signature/docstring changed).
@@ -232,6 +254,8 @@ func cmdReindex(args []string) {
 	files := fs.String("files", "", "Comma-separated list of files to reindex (required).")
 	tsconfig := fs.String("tsconfig", "", "Path to tsconfig.json (required for .ts/.tsx files).")
 	tsCommand := fs.String("ts-command", "ts-callgraph", "Path to ts-callgraph binary.")
+	solution := fs.String("solution", "", "Path to a .sln, .slnx or .csproj (required for .cs files).")
+	csCommand := fs.String("cs-command", "csharp-callgraph", "csharp-callgraph binary, optionally with its flags.")
 	_ = fs.Parse(args)
 
 	logger := newLogger(false)
@@ -304,6 +328,25 @@ func cmdReindex(args []string) {
 		}, s)
 		if err := tidx.RunFiles(tsFiles); err != nil {
 			logger.Warn("ts reindex failed", "err", err)
+		}
+	}
+
+	var csFiles []string
+	for _, f := range changed {
+		if strings.HasSuffix(f, ".cs") {
+			csFiles = append(csFiles, f)
+		}
+	}
+	if len(csFiles) > 0 && *solution != "" {
+		csBin, csArgs := parseCSCommand(*csCommand)
+		cidx := csindexer.New(csindexer.Config{
+			SolutionPath: *solution,
+			Root:         *root,
+			Command:      csBin,
+			CommandArgs:  csArgs,
+		}, s)
+		if err := cidx.RunFiles(csFiles); err != nil {
+			logger.Warn("c# reindex failed", "err", err)
 		}
 	}
 
