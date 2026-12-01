@@ -238,3 +238,13 @@ func TestBuildWatcherEmbedCallback_MarksEngineDirtyAfterSuccess(t *testing.T) {
 		t.Fatal("expected response")
 	}
 }
+
+func TestParseCSCommand(t *testing.T) {
+	bin, args := parseCSCommand("csharp-callgraph --property EnableWindowsTargeting=true")
+	if bin != "csharp-callgraph" || len(args) != 2 || args[0] != "--property" || args[1] != "EnableWindowsTargeting=true" {
+		t.Errorf("got %q %q", bin, args)
+	}
+	if bin, args := parseCSCommand("  "); bin != "csharp-callgraph" || len(args) != 0 {
+		t.Errorf("empty command: got %q %q", bin, args)
+	}
+}
