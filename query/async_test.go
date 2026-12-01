@@ -166,3 +166,19 @@ func TestKindWeight_CSharpOnlyAffectsCSharpFiles(t *testing.T) {
 		t.Error("Designer.cs should be penalized")
 	}
 }
+
+func TestCodegenDirectories_AreGenerated(t *testing.T) {
+	for file, want := range map[string]bool{
+		"/repo/admin/src/backend-client/auto-generated/apiClient.ts": true,
+		"/repo/web/src/__generated__/graphql.ts":                     true,
+		"/repo/admin/src/lib/price-label-api.ts":                     false,
+		"/repo/admin/src/auto-generated-notes.ts":                    false,
+	} {
+		if got := isGenerated(file); got != want {
+			t.Errorf("isGenerated(%q) = %v, want %v", file, got, want)
+		}
+		if got := generatedPenalty(store.Symbol{File: file}) < 0; got != want {
+			t.Errorf("generatedPenalty(%q) negative = %v, want %v", file, got, want)
+		}
+	}
+}
