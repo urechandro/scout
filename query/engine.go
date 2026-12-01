@@ -345,6 +345,7 @@ func (e *Engine) GetRelevantContext(req ContextRequest) (*ContextResponse, error
 			score += kindWeight(sym)
 			score += implBoost(sym)
 			score += generatedPenalty(sym)
+			score += testPenalty(sym)
 			s := toSummary(sym, score, "semantic match")
 			scored[sym.ID] = &s
 		}
@@ -367,6 +368,7 @@ func (e *Engine) GetRelevantContext(req ContextRequest) (*ContextResponse, error
 	}
 
 	scored = dedup(scored)
+	e.followDelegation(scored)
 	if trace != nil {
 		trace.CandidatesBeforeExpansion = len(scored)
 	}
@@ -489,7 +491,8 @@ func (e *Engine) phaseThreeVectorSearch(task string, scored map[string]*SymbolSu
 		score := hit.cosine*phaseThreeVectorBonus +
 			kindWeight(*sym) +
 			implBoost(*sym) +
-			generatedPenalty(*sym)
+			generatedPenalty(*sym) +
+			testPenalty(*sym)
 		s := toSummary(*sym, score, "vector match")
 		scored[sym.ID] = &s
 	}
