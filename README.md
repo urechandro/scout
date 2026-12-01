@@ -1,6 +1,6 @@
 # scout
 
-MCP server for fast, token-efficient navigation of a Go and TypeScript codebase.
+MCP server for fast, token-efficient navigation of a Go, TypeScript and C# codebase.
 Gives MCP-compatible agents structured symbol lookup instead of broad file reads.
 
 ## Install
@@ -166,6 +166,28 @@ scout index --db /your/project/.scout/index.db --root /your/project \
   --tsconfig /your/project/tsconfig.json
 ```
 
+For C# solutions, install [csharp-callgraph](https://github.com/urechandro/csharp-callstack)
+and restore the solution first:
+
+```sh
+dotnet restore /your/project/MyApp.sln
+scout index --db /your/project/.scout/index.db --root /your/project \
+  --solution /your/project/MyApp.sln
+```
+
+Tool flags go inside `--cs-command`, e.g. for solutions with WinForms/WPF
+projects on macOS or Linux:
+
+```sh
+  --cs-command "csharp-callgraph --property EnableWindowsTargeting=true"
+```
+
+A `csharp-callgraph.json` in the solution root describes the codebase's
+message sender, handler and trigger types. With it, `get_callers`,
+`get_callees`, `get_flow` and `get_impact` follow message flows across queues:
+a handler's callers include the methods that publish its message, and a
+queue-triggered function's callers include the methods that send to that queue.
+
 For incremental reindex (e.g. from a pre-commit hook):
 
 ```sh
@@ -219,8 +241,12 @@ For TypeScript projects, add `--tsconfig` and optionally `--ts-command`:
 }
 ```
 
+For C# solutions, add `--solution` and optionally `--cs-command` the same way.
+
 The `--watch` flag enables live reindexing: Go files update in ~50ms (AST-only),
-then a full type-checked reindex runs after a 2s debounce.
+then a full type-checked reindex runs after a 2s debounce. `.cs` saves trigger
+a debounced full re-run of csharp-callgraph, which takes as long as a full C#
+index (about 90s on a 66-project solution).
 
 ### 3. Add to CLAUDE.md
 
