@@ -1724,7 +1724,8 @@ func (e *Engine) getPatternSlices(task string, limit int) ([]*PatternSlice, erro
 				s := termCoverage(h, queryTerms, decomposed) + implBoost(h) + generatedPenalty(h)
 				out = append(out, scored{sym: h, score: s})
 			}
-			sort.Slice(out, func(i, j int) bool { return out[i].score > out[j].score })
+			// Stable: hits arrive in BM25 order, which breaks coverage ties.
+			sort.SliceStable(out, func(i, j int) bool { return out[i].score > out[j].score })
 			return out
 		}
 
@@ -1750,7 +1751,7 @@ func (e *Engine) getPatternSlices(task string, limit int) ([]*PatternSlice, erro
 		}
 	}
 
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
 
 	if len(candidates) == 0 {
 		return nil, nil
@@ -1784,6 +1785,15 @@ func (e *Engine) buildSlice(rpc store.Symbol, withBodies bool) (*PatternSlice, e
 		if isLineRef(rpcBody) {
 			rpcBody, _ = readLines(rpc.File, rpc.LineStart, rpc.LineEnd)
 		}
+	}
+	// A method found by the FTS fallback is the implementation itself;
+	// filling both slots would send its body twice.
+	if rpc.Kind != "rpc" {
+		slice.Implementation = &SymbolWithBody{
+			SymbolSummary: toSummary(rpc, 1.0, "method match (no RPC found)"),
+			Body:          rpcBody,
+		}
+		return slice, nil
 	}
 	slice.RPC = &SymbolWithBody{
 		SymbolSummary: toSummary(rpc, 1.0, "rpc match"),

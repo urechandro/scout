@@ -464,6 +464,13 @@ func (s *Store) ResetIndex() error {
 	return tx.Commit()
 }
 
+// ftsRank orders FTS matches by BM25 with name hits weighted over signature
+// and docstring hits. Without an ORDER BY, SQLite returns matches in rowid
+// order and LIMIT keeps an arbitrary slice: on a large corpus a broad OR query
+// matches thousands of rows and the best ones are cut. Column weights follow
+// the symbols_fts column order (id, name, signature, docstring).
+const ftsRank = "bm25(symbols_fts, 0, 10, 1, 1)"
+
 // SearchFTS performs full-text search across symbol names, signatures, and docstrings.
 func (s *Store) SearchFTS(query string, limit int) ([]Symbol, error) {
 	rows, err := s.db.Query(`
@@ -471,6 +478,7 @@ func (s *Store) SearchFTS(query string, limit int) ([]Symbol, error) {
 		FROM symbols_fts f
 		JOIN symbols s ON s.id = f.id
 		WHERE symbols_fts MATCH ?
+		ORDER BY `+ftsRank+`
 		LIMIT ?
 	`, query, limit)
 	if err != nil {
@@ -496,8 +504,9 @@ func (s *Store) SearchFTSByKinds(query string, kinds []string, limit int) ([]Sym
 		FROM symbols_fts f
 		JOIN symbols s ON s.id = f.id
 		WHERE symbols_fts MATCH ? AND s.kind IN (%s)
+		ORDER BY %s
 		LIMIT ?
-	`, strings.Join(placeholders, ",")), args...)
+	`, strings.Join(placeholders, ","), ftsRank), args...)
 	if err != nil {
 		return nil, fmt.Errorf("fts search %q by kinds: %w", query, err)
 	}
