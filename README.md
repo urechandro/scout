@@ -188,6 +188,11 @@ message sender, handler and trigger types. With it, `get_callers`,
 a handler's callers include the methods that publish its message, and a
 queue-triggered function's callers include the methods that send to that queue.
 
+Index a TypeScript frontend in the same run (`--tsconfig`) and Scout links an
+NSwag-generated client to the backend: `ProductClient.printPriceLabels` gets a
+`calls` edge to `ProductController.PrintPriceLabelsAsync`, so a controller
+action's callers include the frontend code that uses it.
+
 For incremental reindex (e.g. from a pre-commit hook):
 
 ```sh

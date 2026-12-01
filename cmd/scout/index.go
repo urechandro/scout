@@ -177,6 +177,10 @@ func cmdIndex(args []string) {
 		}
 	}
 
+	if *tsconfig != "" && *solution != "" {
+		relinkNSwag(s, logger)
+	}
+
 	// Restore vectors whose source text survived the reindex. The embedder
 	// pass below only embeds what remains (new symbols + ones whose
 	// name/signature/docstring changed).
@@ -201,6 +205,14 @@ func cmdIndex(args []string) {
 	}
 
 	logger.Info("indexing complete")
+}
+
+func relinkNSwag(s *store.Store, logger *slog.Logger) {
+	if linked, err := indexer.LinkNSwagClients(s); err != nil {
+		logger.Warn("nswag client linking failed", "err", err)
+	} else {
+		logger.Info("nswag client linking complete", "linked", linked)
+	}
 }
 
 // runEmbedderPass loads .scout/config.yaml from the project root and, if an
@@ -348,6 +360,12 @@ func cmdReindex(args []string) {
 		if err := cidx.RunFiles(csFiles); err != nil {
 			logger.Warn("c# reindex failed", "err", err)
 		}
+	}
+
+	// A C# reindex deletes the TS→C# links along with the C# symbols, and a
+	// TS reindex may rename client methods, so either one needs a relink.
+	if (len(tsFiles) > 0 && *tsconfig != "") || (len(csFiles) > 0 && *solution != "") {
+		relinkNSwag(s, logger)
 	}
 
 	// Go and proto changes both invalidate proto↔Go implements edges (the
