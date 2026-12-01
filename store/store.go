@@ -376,6 +376,37 @@ func (s *Store) DeleteByFile(file string) error {
 	return tx.Commit()
 }
 
+// DeleteEdgesBetweenExtensions removes edges of kind whose source symbol's
+// file ends in one of fromExts and whose target's file ends in one of toExts.
+// Cross-language linkers use it to rebuild their edges from scratch.
+func (s *Store) DeleteEdgesBetweenExtensions(kind string, fromExts, toExts []string) error {
+	if len(fromExts) == 0 || len(toExts) == 0 {
+		return nil
+	}
+	fileMatch := func(exts []string) (string, []any) {
+		clauses := make([]string, len(exts))
+		args := make([]any, len(exts))
+		for i, ext := range exts {
+			clauses[i] = `file LIKE ? ESCAPE '\'`
+			args[i] = "%" + escapeLike(ext)
+		}
+		return strings.Join(clauses, " OR "), args
+	}
+	fromSQL, fromArgs := fileMatch(fromExts)
+	toSQL, toArgs := fileMatch(toExts)
+	args := append([]any{kind}, fromArgs...)
+	args = append(args, toArgs...)
+	_, err := s.db.Exec(fmt.Sprintf(`
+		DELETE FROM edges WHERE kind = ?
+		  AND from_id IN (SELECT id FROM symbols WHERE %s)
+		  AND to_id IN (SELECT id FROM symbols WHERE %s)
+	`, fromSQL, toSQL), args...)
+	if err != nil {
+		return fmt.Errorf("delete %s edges between extensions: %w", kind, err)
+	}
+	return nil
+}
+
 // DeleteByIDPrefix removes symbols whose ID starts with prefix, plus their
 // FTS rows and every edge touching them. Used for synthetic symbols that have
 // no file, such as csharp-callgraph's "queue:" nodes.

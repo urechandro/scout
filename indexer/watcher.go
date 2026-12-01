@@ -295,6 +295,7 @@ func (w *Watcher) runTSReindex() {
 		return
 	}
 	log.Printf("watcher: ts reindex (%v)", time.Since(start))
+	w.relinkNSwag()
 	w.notifyPostReindex("ts", nil)
 }
 
@@ -329,7 +330,22 @@ func (w *Watcher) runCSReindex() {
 		return
 	}
 	log.Printf("watcher: c# reindex (%v)", time.Since(start))
+	w.relinkNSwag()
 	w.notifyPostReindex("cs", nil)
+}
+
+// relinkNSwag rebuilds TS client → C# controller edges. A C# reindex drops
+// them with the C# symbols; a TS reindex can rename client methods.
+func (w *Watcher) relinkNSwag() {
+	if w.tsIdx == nil || w.csIdx == nil {
+		return
+	}
+	linked, err := LinkNSwagClients(w.store)
+	if err != nil {
+		log.Printf("watcher: nswag relink failed: %v", err)
+		return
+	}
+	log.Printf("watcher: nswag relink (%d edges)", linked)
 }
 
 func isGoSource(path string) bool {

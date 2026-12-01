@@ -360,6 +360,15 @@ scout/
 - C# generated/test detection is path-based (`.g.cs`, `.Designer.cs`,
   `*.Tests/`); the tool's `generated`/`test` flags are not stored yet
 
+### indexer/nswaglink.go
+- `LinkNSwagClients`: after TS and C# indexing, adds `calls` edges from
+  NSwag client methods (`XClient.method`) to controller actions
+  (`XController.Method[Async]`), case-insensitive. Overloaded actions are
+  skipped. Rebuilds rather than accumulates by deleting every TS→C# `calls`
+  edge first (`store.DeleteEdgesBetweenExtensions`); nothing else creates those
+- Runs from `scout index` (when both `--tsconfig` and `--solution` are set),
+  `scout reindex`, and the watcher after a TS or C# reindex
+
 ### store/store.go
 - `symbols` table: primary store, keyed by fully-qualified symbol ID
   e.g. `github.com/einride/core-planning-service/auth.ValidateToken`
