@@ -246,6 +246,9 @@ scout/
 ├── tsindexer/
 │   └── indexer.go          — Shells out to ts-callgraph, parses JSON output,
 │                             writes TypeScript symbols and edges to store
+├── csindexer/
+│   └── indexer.go          — Shells out to csharp-callgraph, replaces all C#
+│                             symbols, edges and queue: symbols per run
 ├── store/
 │   ├── store.go            — SQLite schema + CRUD: symbols, FTS, edges
 │   └── embeddings.go       — Vector BLOB codec + per-model upsert/load/list
@@ -345,6 +348,17 @@ scout/
 - `RunFiles()`: delegates to `Run()` because the TS compiler needs the full program
 - `Config.Command` + `Config.CommandArgs` allow `node /path/to/cli.js` invocation
 - Requires `ts-callgraph` npm package (github.com/urechandro/ts-callgraph)
+
+### csindexer/indexer.go
+- Shells out to `csharp-callgraph --solution <sln> --root <root>` (Roslyn,
+  github.com/urechandro/csharp-callstack); `--cs-command` carries tool flags
+- Every run deletes all `.cs` symbols and `queue:` symbols first: edges are
+  upserted with ON CONFLICT DO NOTHING, so keeping old rows leaves stale edges
+- Extra edge kinds: `di_binds`, `publishes`, `sends_to`, `handles`,
+  `triggered_by`. `query/async.go` hops across the message/queue node so
+  callers, callees, flow and impact follow queue boundaries
+- C# generated/test detection is path-based (`.g.cs`, `.Designer.cs`,
+  `*.Tests/`); the tool's `generated`/`test` flags are not stored yet
 
 ### store/store.go
 - `symbols` table: primary store, keyed by fully-qualified symbol ID
