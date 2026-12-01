@@ -824,3 +824,29 @@ func TestDeleteByIDPrefix_RemovesSymbolsEdgesAndFTS(t *testing.T) {
 		t.Errorf("sender deleted: %v", err)
 	}
 }
+
+func TestGetNeighbors_FiltersByKindAndDirection(t *testing.T) {
+	s := newTestStore(t)
+	seedSymbols(t, s, []Symbol{
+		{ID: "A", Name: "A", Kind: "method", Signature: "A"},
+		{ID: "B", Name: "B", Kind: "record", Signature: "B"},
+		{ID: "C", Name: "C", Kind: "method", Signature: "C"},
+	})
+	seedEdges(t, s, []Edge{
+		{FromID: "A", ToID: "B", Kind: "publishes"},
+		{FromID: "A", ToID: "C", Kind: "calls"},
+		{FromID: "C", ToID: "B", Kind: "handles"},
+	})
+
+	out, err := s.GetNeighbors("A", true, "publishes", "sends_to")
+	if err != nil || len(out) != 1 || out[0].ID != "B" || out[0].EdgeKind != "publishes" {
+		t.Errorf("outgoing = %+v, err %v", out, err)
+	}
+	in, err := s.GetNeighbors("B", false, "publishes", "handles")
+	if err != nil || len(in) != 2 || in[0].ID != "C" || in[0].EdgeKind != "handles" || in[1].ID != "A" {
+		t.Errorf("incoming = %+v, err %v", in, err)
+	}
+	if none, _ := s.GetNeighbors("A", true); none != nil {
+		t.Errorf("no kinds should return nil, got %+v", none)
+	}
+}

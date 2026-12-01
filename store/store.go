@@ -519,6 +519,50 @@ func (s *Store) GetImplements(symbolID string) ([]Symbol, error) {
 	return s.getRelated(symbolID, "from_id", "to_id", "implements")
 }
 
+// Neighbor is a symbol reached over an edge, with that edge's kind.
+type Neighbor struct {
+	Symbol
+	EdgeKind string
+}
+
+// GetNeighbors returns symbols connected to symbolID by edges of the given
+// kinds. outgoing follows from_id → to_id; otherwise to_id → from_id.
+func (s *Store) GetNeighbors(symbolID string, outgoing bool, kinds ...string) ([]Neighbor, error) {
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+	matchCol, returnCol := "to_id", "from_id"
+	if outgoing {
+		matchCol, returnCol = "from_id", "to_id"
+	}
+	args := []any{symbolID}
+	for _, k := range kinds {
+		args = append(args, k)
+	}
+	rows, err := s.db.Query(fmt.Sprintf(`
+		SELECT s.id, s.package, s.name, s.kind, s.signature, s.docstring, s.file, s.line_start, s.line_end, s.body, e.kind
+		FROM edges e
+		JOIN symbols s ON s.id = e.%s
+		WHERE e.%s = ? AND e.kind IN (%s)
+		ORDER BY e.kind, s.id
+	`, returnCol, matchCol, strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")), args...)
+	if err != nil {
+		return nil, fmt.Errorf("get neighbors for %s: %w", symbolID, err)
+	}
+	defer rows.Close()
+
+	var out []Neighbor
+	for rows.Next() {
+		var n Neighbor
+		if err := rows.Scan(&n.ID, &n.Package, &n.Name, &n.Kind, &n.Signature, &n.Docstring,
+			&n.File, &n.LineStart, &n.LineEnd, &n.Body, &n.EdgeKind); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) getRelated(symbolID, matchCol, returnCol, kind string) ([]Symbol, error) {
 	rows, err := s.db.Query(fmt.Sprintf(`
 		SELECT s.id, s.package, s.name, s.kind, s.signature, s.docstring, s.file, s.line_start, s.line_end, s.body

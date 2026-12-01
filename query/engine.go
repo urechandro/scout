@@ -769,7 +769,7 @@ func (e *Engine) extractReferences(sym *store.Symbol) []SymbolSummary {
 
 func isGenerated(file string) bool {
 	return strings.HasSuffix(file, ".pb.go") || strings.HasSuffix(file, ".pb.gw.go") ||
-		strings.Contains(file, "/gen/")
+		strings.Contains(file, "/gen/") || isCSGenerated(file)
 }
 
 // ImpactLayer classifies a symbol's position in the codebase stack.
@@ -876,6 +876,16 @@ func (e *Engine) GetImpact(symbolID string) (*ImpactResponse, error) {
 			visited[s.ID] = true
 			affected = append(affected, toSummary(s, 0, "implements "+sym.Name))
 		}
+	}
+
+	// Phase 4b: message-queue hops (C#). Publishers, handlers, senders and
+	// triggered functions all break when a message type or queue changes.
+	for _, s := range append(e.asyncCallers(resolvedID), e.asyncCallees(resolvedID)...) {
+		if visited[s.ID] {
+			continue
+		}
+		visited[s.ID] = true
+		affected = append(affected, s)
 	}
 
 	// Phase 5: collect callers of the target and all related symbols.
@@ -1052,7 +1062,7 @@ func classifyLayer(file string) ImpactLayer {
 	if isGenerated(file) {
 		return LayerGenerated
 	}
-	if strings.HasSuffix(file, "_test.go") {
+	if strings.HasSuffix(file, "_test.go") || isCSTestFile(file) {
 		return LayerTest
 	}
 	return LayerImplementation
@@ -1079,12 +1089,13 @@ func (e *Engine) getCallers(symbolID string) ([]SymbolSummary, error) {
 		return nil, fmt.Errorf("get callers for %s: %w", resolvedID, err)
 	}
 
-	if len(callers) > 0 {
-		summaries := make([]SymbolSummary, len(callers))
-		for i, sym := range callers {
-			summaries[i] = toSummary(sym, 0, "direct caller")
-		}
-		return summaries, nil
+	var found []SymbolSummary
+	for _, sym := range callers {
+		found = append(found, toSummary(sym, 0, "direct caller"))
+	}
+	found = append(found, e.asyncCallers(resolvedID)...)
+	if len(found) > 0 {
+		return found, nil
 	}
 
 	// Fallback 1: check if this symbol implements a proto RPC or interface.
@@ -1160,12 +1171,13 @@ func (e *Engine) getCallees(symbolID string) ([]SymbolSummary, error) {
 		return nil, fmt.Errorf("get callees for %s: %w", resolvedID, err)
 	}
 
-	if len(callees) > 0 {
-		summaries := make([]SymbolSummary, len(callees))
-		for i, sym := range callees {
-			summaries[i] = toSummary(sym, 0, "direct callee")
-		}
-		return summaries, nil
+	var found []SymbolSummary
+	for _, sym := range callees {
+		found = append(found, toSummary(sym, 0, "direct callee"))
+	}
+	found = append(found, e.asyncCallees(resolvedID)...)
+	if len(found) > 0 {
+		return found, nil
 	}
 
 	// Fallback: extract identifiers from the function body and look them up.
@@ -2082,6 +2094,9 @@ func (e *Engine) GetFlow(symbolID string) (*FlowResponse, error) {
 			SymbolSummary: toSummary(c, 0, "caller"),
 		})
 	}
+	for _, c := range e.asyncCallers(resolvedID) {
+		resp.Callers = append(resp.Callers, SymbolWithBody{SymbolSummary: c})
+	}
 
 	callees, err := e.store.GetCallees(resolvedID)
 	if err != nil {
@@ -2091,6 +2106,9 @@ func (e *Engine) GetFlow(symbolID string) (*FlowResponse, error) {
 		resp.Callees = append(resp.Callees, SymbolWithBody{
 			SymbolSummary: toSummary(c, 0, "callee"),
 		})
+	}
+	for _, c := range e.asyncCallees(resolvedID) {
+		resp.Callees = append(resp.Callees, SymbolWithBody{SymbolSummary: c})
 	}
 
 	e.elideWithBody(&resp.Symbol)
@@ -2553,6 +2571,9 @@ func nameMatchBonus(sym store.Symbol) float64 {
 // (structs/types). Queries almost always ask "how does X work", not "what
 // fields does X have".
 func kindWeight(sym store.Symbol) float64 {
+	if strings.HasSuffix(sym.File, ".cs") {
+		return csKindWeight(sym.Kind)
+	}
 	switch sym.Kind {
 	case "method":
 		return 0.3
@@ -2593,7 +2614,7 @@ func implBoost(sym store.Symbol) float64 {
 // hand-written code in get_relevant_context results — they are boilerplate
 // the model rarely needs to read directly.
 func generatedPenalty(sym store.Symbol) float64 {
-	if strings.HasSuffix(sym.File, ".pb.go") || strings.HasSuffix(sym.File, ".pb.gw.go") {
+	if strings.HasSuffix(sym.File, ".pb.go") || strings.HasSuffix(sym.File, ".pb.gw.go") || isCSGenerated(sym.File) {
 		return -0.6
 	}
 	return 0
