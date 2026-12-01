@@ -769,7 +769,13 @@ func (e *Engine) extractReferences(sym *store.Symbol) []SymbolSummary {
 
 func isGenerated(file string) bool {
 	return strings.HasSuffix(file, ".pb.go") || strings.HasSuffix(file, ".pb.gw.go") ||
-		strings.Contains(file, "/gen/") || isCSGenerated(file)
+		strings.Contains(file, "/gen/") || isCSGenerated(file) || isCodegenDir(file)
+}
+
+// isCodegenDir matches directory names that client and schema generators
+// (NSwag, OpenAPI, GraphQL codegen) conventionally write into.
+func isCodegenDir(file string) bool {
+	return strings.Contains(file, "/auto-generated/") || strings.Contains(file, "/__generated__/")
 }
 
 // ImpactLayer classifies a symbol's position in the codebase stack.
@@ -2614,7 +2620,8 @@ func implBoost(sym store.Symbol) float64 {
 // hand-written code in get_relevant_context results — they are boilerplate
 // the model rarely needs to read directly.
 func generatedPenalty(sym store.Symbol) float64 {
-	if strings.HasSuffix(sym.File, ".pb.go") || strings.HasSuffix(sym.File, ".pb.gw.go") || isCSGenerated(sym.File) {
+	if strings.HasSuffix(sym.File, ".pb.go") || strings.HasSuffix(sym.File, ".pb.gw.go") ||
+		isCSGenerated(sym.File) || isCodegenDir(sym.File) {
 		return -0.6
 	}
 	return 0
