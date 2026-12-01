@@ -474,6 +474,18 @@ scout/
     added to FTS query — that broadened results)
   - `implBoost`: +0.5 for methods/funcs in svc/server/service packages
   - `generatedPenalty`: -0.6 for .pb.go and .pb.gw.go files
+  - `testPenalty`: -0.6 for C# test files in FTS and vector phases (test
+    names are sentences that match many query words)
+- **FTS order**: `SearchFTS` orders by BM25 (name ×10, signature and
+  docstring ×1) before LIMIT. Without it, LIMIT kept an arbitrary rowid slice
+  and broad queries on large corpora dropped the relevant rows
+- **Delegation following** (`query/delegation.go`): after dedup, the top 10
+  methods/funcs are followed down same-name delegation (calls to a method of
+  the same name modulo `Async`/case, or carrying part of the name in its
+  owner type: `BookWeaponFreightAsync` -> `IWeaponFreightProvider.BookAsync`;
+  interface members to their implementations). The end of each chain is
+  scored just above its origin, so the provider holding the logic outranks
+  the TS helper, NSwag client, controller and interface that reach it
 - **Dedup** (`dedup()`): two passes
   1. Gen-path dedup: same name+kind across multiple /gen/ directories → keep
      backend copy only. Critical for codebases with multiple generated copies

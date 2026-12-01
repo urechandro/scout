@@ -99,6 +99,16 @@ func isCSGenerated(file string) bool {
 
 // isCSTestFile matches files in conventionally named test projects
 // (App.Tests, App.UnitTests, Tests/).
+// testPenalty demotes C# test methods in discovery. Test names describe
+// behavior in full sentences (Previously_printed_price_settles_on_sync), so
+// they match many query words and outrank the code under test.
+func testPenalty(sym store.Symbol) float64 {
+	if isCSTestFile(sym.File) {
+		return -0.6
+	}
+	return 0
+}
+
 func isCSTestFile(file string) bool {
 	if !strings.HasSuffix(file, ".cs") {
 		return false
