@@ -376,6 +376,39 @@ func (s *Store) DeleteByFile(file string) error {
 	return tx.Commit()
 }
 
+// DeleteByIDPrefix removes symbols whose ID starts with prefix, plus their
+// FTS rows and every edge touching them. Used for synthetic symbols that have
+// no file, such as csharp-callgraph's "queue:" nodes.
+func (s *Store) DeleteByIDPrefix(prefix string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	pattern := escapeLike(prefix) + "%"
+	stmts := []string{
+		`DELETE FROM symbols_fts WHERE id IN (SELECT id FROM symbols WHERE id LIKE ? ESCAPE '\')`,
+		`DELETE FROM edges WHERE from_id IN (SELECT id FROM symbols WHERE id LIKE ? ESCAPE '\')
+		    OR to_id IN (SELECT id FROM symbols WHERE id LIKE ? ESCAPE '\')`,
+		`DELETE FROM symbols WHERE id LIKE ? ESCAPE '\'`,
+	}
+	for _, stmt := range stmts {
+		args := []any{pattern}
+		if strings.Count(stmt, "?") == 2 {
+			args = append(args, pattern)
+		}
+		if _, err := tx.Exec(stmt, args...); err != nil {
+			tx.Rollback() //nolint:errcheck
+			return fmt.Errorf("delete by id prefix %s: %w", prefix, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func escapeLike(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
+}
+
 // ResetIndex clears all indexed symbols, edges, and conventions so a full
 // reindex starts from a clean slate. The index_meta table is preserved.
 // Runs in a single transaction.

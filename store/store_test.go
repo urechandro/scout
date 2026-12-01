@@ -789,3 +789,38 @@ func symbolIDs(syms []Symbol) []string {
 	}
 	return ids
 }
+
+func TestDeleteByIDPrefix_RemovesSymbolsEdgesAndFTS(t *testing.T) {
+	s := newTestStore(t)
+	seedSymbols(t, s, []Symbol{
+		{ID: "queue:Orders", Name: "Orders", Kind: "queue", Signature: "queue Orders"},
+		{ID: "queue_like:Other", Name: "Other", Kind: "queue", Signature: "queue Other"},
+		{ID: "App.Sender.Send", Name: "Send", Kind: "method", Signature: "void Send()", File: "/r/Sender.cs"},
+	})
+	seedEdges(t, s, []Edge{
+		{FromID: "App.Sender.Send", ToID: "queue:Orders", Kind: "sends_to"},
+		{FromID: "App.Sender.Send", ToID: "queue_like:Other", Kind: "sends_to"},
+	})
+
+	if err := s.DeleteByIDPrefix("queue:"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if _, err := s.GetSymbol("queue:Orders"); err == nil {
+		t.Error("queue:Orders still present")
+	}
+	// "_" is a LIKE wildcard; it must be matched literally.
+	if _, err := s.GetSymbol("queue_like:Other"); err != nil {
+		t.Errorf("queue_like:Other was deleted: %v", err)
+	}
+	if hits, _ := s.SearchFTS("Orders", 10); len(hits) != 0 {
+		t.Errorf("FTS still returns %d hits for Orders", len(hits))
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM edges WHERE to_id = 'queue:Orders'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("edges to queue:Orders = %d, err %v", n, err)
+	}
+	if _, err := s.GetSymbol("App.Sender.Send"); err != nil {
+		t.Errorf("sender deleted: %v", err)
+	}
+}
